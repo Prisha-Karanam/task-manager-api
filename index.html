@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Task Manager</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #333; }
+
+    /* ── Nav ── */
+    nav { background: #1a1a2e; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    nav h1 { font-size: 1.2rem; letter-spacing: 1px; }
+    nav button { background: #e94560; border: none; color: #fff; padding: 7px 16px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+
+    /* ── Auth Forms ── */
+    .auth-wrap { display: flex; justify-content: center; align-items: center; min-height: 90vh; }
+    .card { background: #fff; border-radius: 12px; padding: 36px 32px; width: 100%; max-width: 420px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+    .card h2 { margin-bottom: 22px; font-size: 1.4rem; color: #1a1a2e; }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 0.85rem; margin-bottom: 5px; color: #555; }
+    .field input, .field select { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.95rem; outline: none; transition: border .2s; }
+    .field input:focus, .field select:focus { border-color: #1a1a2e; }
+    .btn { width: 100%; padding: 11px; background: #1a1a2e; color: #fff; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; margin-top: 6px; transition: background .2s; }
+    .btn:hover { background: #16213e; }
+    .toggle { text-align: center; margin-top: 16px; font-size: 0.88rem; color: #666; }
+    .toggle span { color: #e94560; cursor: pointer; font-weight: 600; }
+
+    /* ── Alerts ── */
+    .alert { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem; }
+    .alert.error   { background: #fde8e8; color: #c0392b; }
+    .alert.success { background: #e8f8f1; color: #1e8449; }
+
+    /* ── Dashboard ── */
+    .dashboard { max-width: 860px; margin: 32px auto; padding: 0 16px; }
+    .dash-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    .dash-header h2 { font-size: 1.3rem; color: #1a1a2e; }
+    .role-badge { background: #1a1a2e; color: #fff; padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; margin-left: 10px; text-transform: uppercase; }
+
+    /* ── Task Form ── */
+    .task-form { background: #fff; border-radius: 12px; padding: 24px; margin-bottom: 24px; box-shadow: 0 2px 10px rgba(0,0,0,0.07); }
+    .task-form h3 { margin-bottom: 16px; color: #1a1a2e; }
+    .row { display: flex; gap: 12px; }
+    .row .field { flex: 1; }
+    .btn-sm { padding: 8px 18px; background: #1a1a2e; color: #fff; border: none; border-radius: 7px; cursor: pointer; font-size: 0.88rem; }
+    .btn-sm:hover { background: #16213e; }
+    .btn-cancel { background: #aaa; }
+    .btn-cancel:hover { background: #888; }
+
+    /* ── Task List ── */
+    .task-list { display: flex; flex-direction: column; gap: 12px; }
+    .task-card { background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: flex; justify-content: space-between; align-items: flex-start; }
+    .task-info h4 { font-size: 1rem; color: #1a1a2e; margin-bottom: 4px; }
+    .task-info p  { font-size: 0.85rem; color: #777; margin-bottom: 8px; }
+    .task-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .status { padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
+    .status.pending     { background: #fff3cd; color: #856404; }
+    .status.in_progress { background: #cce5ff; color: #004085; }
+    .status.done        { background: #d4edda; color: #155724; }
+    .owner-tag { font-size: 0.75rem; color: #888; background: #f0f0f0; padding: 3px 8px; border-radius: 10px; }
+    .task-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .btn-edit   { padding: 6px 14px; background: #f0ad4e; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 0.82rem; }
+    .btn-delete { padding: 6px 14px; background: #e94560; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 0.82rem; }
+    .empty { text-align: center; color: #aaa; padding: 40px 0; }
+    .loading { text-align: center; color: #aaa; padding: 20px; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <h1>⚡ Task Manager</h1>
+  <div id="nav-actions"></div>
+</nav>
+
+<div id="app"></div>
+
+<script>
+const API = 'http://localhost:5000/api/v1';
+let token = localStorage.getItem('token');
+let currentUser = JSON.parse(localStorage.getItem('user') || 'null');
+let editingTaskId = null;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+async function apiFetch(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetch(API + path, { ...options, headers });
+  const data = await res.json();
+  return { ok: res.ok, status: res.status, data };
+}
+
+function showAlert(id, message, type = 'error') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = `<div class="alert ${type}">${message}</div>`;
+  setTimeout(() => { if (el) el.innerHTML = ''; }, 4000);
+}
+
+// ── Render Nav ────────────────────────────────────────────────────────────────
+
+function renderNav() {
+  const el = document.getElementById('nav-actions');
+  if (currentUser) {
+    el.innerHTML = `<span style="color:#ccc;font-size:.85rem;margin-right:12px">👤 ${currentUser.name}</span>
+      <button onclick="logout()">Logout</button>`;
+  } else {
+    el.innerHTML = '';
+  }
+}
+
+// ── Auth Pages ────────────────────────────────────────────────────────────────
+
+function renderLogin() {
+  document.getElementById('app').innerHTML = `
+    <div class="auth-wrap">
+      <div class="card">
+        <h2>Sign In</h2>
+        <div id="login-alert"></div>
+        <div class="field"><label>Email</label><input id="l-email" type="email" placeholder="alice@example.com"/></div>
+        <div class="field"><label>Password</label><input id="l-pass" type="password" placeholder="••••••"/></div>
+        <button class="btn" onclick="login()">Login</button>
+        <div class="toggle">No account? <span onclick="renderRegister()">Register</span></div>
+      </div>
+    </div>`;
+  renderNav();
+}
+
+function renderRegister() {
+  document.getElementById('app').innerHTML = `
+    <div class="auth-wrap">
+      <div class="card">
+        <h2>Create Account</h2>
+        <div id="reg-alert"></div>
+        <div class="field"><label>Name</label><input id="r-name" placeholder="Alice"/></div>
+        <div class="field"><label>Email</label><input id="r-email" type="email" placeholder="alice@example.com"/></div>
+        <div class="field"><label>Password</label><input id="r-pass" type="password" placeholder="min 6 chars"/></div>
+        <div class="field"><label>Role</label>
+          <select id="r-role"><option value="user">User</option><option value="admin">Admin</option></select>
+        </div>
+        <button class="btn" onclick="register()">Register</button>
+        <div class="toggle">Have an account? <span onclick="renderLogin()">Login</span></div>
+      </div>
+    </div>`;
+  renderNav();
+}
+
+async function login() {
+  const email = document.getElementById('l-email').value.trim();
+  const password = document.getElementById('l-pass').value;
+  if (!email || !password) return showAlert('login-alert', 'Please fill in all fields.');
+  const { ok, data } = await apiFetch('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+  if (!ok) return showAlert('login-alert', data.message || 'Login failed.');
+  token = data.data.token;
+  currentUser = data.data.user;
+  localStorage.setItem('token', token);
+  localStorage.setItem('user', JSON.stringify(currentUser));
+  renderDashboard();
+}
+
+async function register() {
+  const name = document.getElementById('r-name').value.trim();
+  const email = document.getElementById('r-email').value.trim();
+  const password = document.getElementById('r-pass').value;
+  const role = document.getElementById('r-role').value;
+  if (!name || !email || !password) return showAlert('reg-alert', 'Please fill in all fields.');
+  const { ok, data } = await apiFetch('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, role }) });
+  if (!ok) return showAlert('reg-alert', data.message || 'Registration failed.');
+  token = data.data.token;
+  currentUser = data.data.user;
+  localStorage.setItem('token', token);
+  localStorage.setItem('user', JSON.stringify(currentUser));
+  renderDashboard();
+}
+
+function logout() {
+  token = null; currentUser = null; editingTaskId = null;
+  localStorage.removeItem('token'); localStorage.removeItem('user');
+  renderLogin();
+}
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+
+async function renderDashboard() {
+  renderNav();
+  document.getElementById('app').innerHTML = `
+    <div class="dashboard">
+      <div class="dash-header">
+        <h2>My Tasks <span class="role-badge">${currentUser.role}</span></h2>
+      </div>
+      <div id="dash-alert"></div>
+      <div class="task-form">
+        <h3 id="form-title">➕ New Task</h3>
+        <div class="row">
+          <div class="field"><label>Title</label><input id="t-title" placeholder="Task title"/></div>
+          <div class="field"><label>Status</label>
+            <select id="t-status">
+              <option value="pending">Pending</option>
+              <option value="in_progress">In Progress</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Description</label><input id="t-desc" placeholder="Optional description"/></div>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <button class="btn-sm" onclick="submitTask()">Save Task</button>
+          <button class="btn-sm btn-cancel" id="cancel-btn" style="display:none" onclick="cancelEdit()">Cancel</button>
+        </div>
+      </div>
+      <div id="task-list"><div class="loading">Loading tasks…</div></div>
+    </div>`;
+  loadTasks();
+}
+
+async function loadTasks() {
+  const { ok, data } = await apiFetch('/tasks');
+  if (!ok) { document.getElementById('task-list').innerHTML = `<div class="empty">Failed to load tasks.</div>`; return; }
+  const tasks = data.data;
+  if (tasks.length === 0) { document.getElementById('task-list').innerHTML = `<div class="empty">No tasks yet. Create one above!</div>`; return; }
+  document.getElementById('task-list').innerHTML = `<div class="task-list">${tasks.map(taskCard).join('')}</div>`;
+}
+
+function taskCard(t) {
+  const ownerTag = currentUser.role === 'admin' ? `<span class="owner-tag">👤 ${t.owner_name || 'you'}</span>` : '';
+  return `<div class="task-card">
+    <div class="task-info">
+      <h4>${escape(t.title)}</h4>
+      ${t.description ? `<p>${escape(t.description)}</p>` : ''}
+      <div class="task-meta">
+        <span class="status ${t.status}">${t.status.replace('_',' ')}</span>
+        ${ownerTag}
+        <span style="font-size:.75rem;color:#bbb">${new Date(t.created_at).toLocaleDateString()}</span>
+      </div>
+    </div>
+    <div class="task-actions">
+      <button class="btn-edit"  onclick="startEdit(${t.id},'${escape(t.title)}','${escape(t.description||'')}','${t.status}')">Edit</button>
+      <button class="btn-delete" onclick="deleteTask(${t.id})">Delete</button>
+    </div>
+  </div>`;
+}
+
+function escape(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+async function submitTask() {
+  const title = document.getElementById('t-title').value.trim();
+  const description = document.getElementById('t-desc').value.trim();
+  const status = document.getElementById('t-status').value;
+  if (!title) return showAlert('dash-alert', 'Title is required.');
+
+  if (editingTaskId) {
+    const { ok, data } = await apiFetch(`/tasks/${editingTaskId}`, { method: 'PUT', body: JSON.stringify({ title, description, status }) });
+    if (!ok) return showAlert('dash-alert', data.message || 'Update failed.');
+    showAlert('dash-alert', 'Task updated!', 'success');
+    cancelEdit();
+  } else {
+    const { ok, data } = await apiFetch('/tasks', { method: 'POST', body: JSON.stringify({ title, description, status }) });
+    if (!ok) return showAlert('dash-alert', data.message || 'Create failed.');
+    showAlert('dash-alert', 'Task created!', 'success');
+    document.getElementById('t-title').value = '';
+    document.getElementById('t-desc').value = '';
+  }
+  loadTasks();
+}
+
+function startEdit(id, title, desc, status) {
+  editingTaskId = id;
+  document.getElementById('t-title').value = title;
+  document.getElementById('t-desc').value = desc;
+  document.getElementById('t-status').value = status;
+  document.getElementById('form-title').textContent = '✏️ Edit Task';
+  document.getElementById('cancel-btn').style.display = 'inline-block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function cancelEdit() {
+  editingTaskId = null;
+  document.getElementById('t-title').value = '';
+  document.getElementById('t-desc').value = '';
+  document.getElementById('t-status').value = 'pending';
+  document.getElementById('form-title').textContent = '➕ New Task';
+  document.getElementById('cancel-btn').style.display = 'none';
+}
+
+async function deleteTask(id) {
+  if (!confirm('Delete this task?')) return;
+  const { ok, data } = await apiFetch(`/tasks/${id}`, { method: 'DELETE' });
+  if (!ok) return showAlert('dash-alert', data.message || 'Delete failed.');
+  showAlert('dash-alert', 'Task deleted.', 'success');
+  loadTasks();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+token && currentUser ? renderDashboard() : renderLogin();
+</script>
+</body>
+</html>
